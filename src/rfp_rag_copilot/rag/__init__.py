@@ -1,0 +1,1 @@
+"""Simple local retrieval engine."""

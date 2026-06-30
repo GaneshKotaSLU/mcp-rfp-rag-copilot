@@ -1,0 +1,83 @@
+name: Release and Version Bump
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump type
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Bump version in pyproject.toml
+        id: bump
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          bump = "${{ github.event.inputs.bump }}"
+          path = Path("pyproject.toml")
+          text = path.read_text(encoding="utf-8")
+          m = re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"$', text, flags=re.M)
+          if not m:
+              raise SystemExit("version field not found")
+
+          major, minor, patch = map(int, m.groups())
+          if bump == "major":
+              major += 1
+              minor = 0
+              patch = 0
+          elif bump == "minor":
+              minor += 1
+              patch = 0
+          else:
+              patch += 1
+
+          new_version = f"{major}.{minor}.{patch}"
+          path.write_text(text.replace(m.group(0), f'version = "{new_version}"'), encoding="utf-8")
+
+          with open("$GITHUB_OUTPUT", "a", encoding="utf-8") as f:
+              f.write(f"new_version={new_version}\n")
+          PY
+
+      - name: Commit and tag
+        env:
+          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pyproject.toml
+          git commit -m "chore(release): bump version to v${NEW_VERSION}"
+          git tag "v${NEW_VERSION}"
+          git push origin main
+          git push origin "v${NEW_VERSION}"
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.bump.outputs.new_version }}
+          name: v${{ steps.bump.outputs.new_version }}
+          generate_release_notes: true
